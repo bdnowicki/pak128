@@ -3,9 +3,14 @@
  *
  *  tested with nightly r6288 and pak128 2.2.0 r1140
  *  Can NOT be used in network game !
+ *
+ *  Heights: the map was saved with Simutrans 112.2. Pak128 uses
+ *  height_conversion_factor = 2, so all heights of the map are doubled
+ *  when it is loaded (sea level is -4). All heights (z) in this file
+ *  are the heights of the loaded map.
  */
 
-const version = 4                  // version of script
+const version = 5                  // version of script
 map.file = "new_york_city.sve"     // specify the savegame to load
 
 scenario.short_description = "New York City (beta version)"    // short description to be shown in finance window
@@ -41,11 +46,11 @@ const charity_min = 100000000      // minimum net wealth for charity
 const charity_rate = 2             // charity amount in X of thousandth, max=9
 
 const tourism_cash = 20            // factor for each happy passanger
-tourism_list <- {
-           ellis_island   = { pos = {x = 374, y = 630, z = -2}, happy = 500, unhappy = 0, text = "Ellis Island" }
-           liberty_island = { pos = {x = 377, y = 656, z = -2}, happy = 500, unhappy = 0, text = "Liberty Island" }
-           central_park   = { pos = {x = 400, y = 350, z =  1}, happy = 800, unhappy = 0, text = "Central Park" }
-           winter_skiing  = { pos = {x = 480, y =  87, z =  2}, happy = 300, unhappy = 0, text = "Skiing Resort" }
+tourism_list <- {                  // z: ground at the islands, central bridge, underground at the skiing resort
+           ellis_island   = { pos = {x = 374, y = 630, z = -4}, happy = 500, unhappy = 0, text = "Ellis Island" }
+           liberty_island = { pos = {x = 377, y = 656, z = -4}, happy = 500, unhappy = 0, text = "Liberty Island" }
+           central_park   = { pos = {x = 400, y = 350, z =  2}, happy = 800, unhappy = 0, text = "Central Park" }
+           winter_skiing  = { pos = {x = 480, y =  87, z =  4}, happy = 300, unhappy = 0, text = "Skiing Resort" }
            }
 
 const chicken_min = 550            // minimum of meat consumed a month
@@ -86,6 +91,7 @@ refinery_pos <- {x = 399, y = 827} // position of factory
 const harlem_level = 11000         // minimum beer & food production
 harlem_pos_beer <- {x = 406, y = 250}
 harlem_pos_food <- {x = 359, y = 250}
+harlem_cube <- [ {x = 350, y = 221, z = 2}, {x = 447, y = 300, z = -2} ]   // no tram here
 
 const mail_level = 60              // minimum mail service rate / 100
 
@@ -99,9 +105,11 @@ const bank_start = 1963            // year of credit allocation, must be bevor t
 const bank_end = 1973              // year to payback completely
 const bank_assets = 1000000        // maximum allowed net wealth
 
-const mining_start = -3            // first level to get decision
-const mining_max = -5              // last level which will be allowed
-const mining_level = 11000         // product units/year for each level
+const waterline = -4               // sea level, no underground workings below without decision
+const height_step = 2              // height steps of one mining level (height_conversion_factor of pak128)
+const mining_start = -6            // first level to get decision
+const mining_max = -10             // last level which will be allowed
+const mining_level = 11000         // product units/year for each level (level -6 = 3 levels = 33,000)
 mining_pos1 <- {x = 254, y = 866}
 mining_pos2 <- {x = 731, y = 800}
 
@@ -159,8 +167,8 @@ forbid_tools_list <- {
                       "No terraforming allowed at Central Park.",
                       "No terraforming allowed at Central Park."
                      ],
-             list  = [ [ {x = 409, y = 399, z = 3}, {x = 391, y = 351, z = 0} ],
-                       [ {x = 409, y = 349, z = 3}, {x = 391, y = 301, z = 0} ]
+             list  = [ [ {x = 409, y = 399, z = 6}, {x = 391, y = 351, z = 0} ],   // row 350: central bridge
+                       [ {x = 409, y = 349, z = 6}, {x = 391, y = 301, z = 0} ]
                      ]
                      }
       no_canal     = {
@@ -186,10 +194,23 @@ function start()
         create_bonus_table()
         // set start cash for players
         for (local i=0; i<startcash.len();i++)
-            player_x(i).book_cash( ( (startcash[i] * 1000000) - player_x(i).get_cash()[0]) * 100)
+            book_money(i, (startcash[i] * 1000000) - player_x(i).get_cash()[0])
         persistent.citizen = world.get_citizens()[0]
-        forbid_tools(0, forbid_tools_list)
-        resume_game()
+        resume_game()                  // sets the forbidden tools too
+}
+
+
+function book_money(pl, amount)
+{
+        // book amount (credits) to the bank account of player pl;
+        // book_cash takes 1/100 credits as 32 bit number, so book big amounts in parts
+        local part_max = 20000000
+        while (amount != 0)
+              {
+               local part = max(-part_max, min(part_max, amount))
+               player_x(pl).book_cash(part * 100)
+               amount-= part
+              }
 }
 
 
@@ -240,6 +261,7 @@ function get_rule_text(pl)
         rule.jfk_pos = "(" + airports.jfk.x + "," + airports.jfk.y + ")"
         rule.lag_pos = "(" + airports.lag.x + "," + airports.lag.y + ")"
         rule.new_pos = "(" + airports.new.x + "," + airports.new.y + ")"
+        rule.waterline = waterline
         rule.refinery_gasoline = refinery_gasoline
         rule.refinery_name = give_factory_link(refinery_pos)
         rule.harlem_level = harlem_level
@@ -251,8 +273,8 @@ function get_rule_text(pl)
         rule.bank_start = bank_start
         rule.bank_assets = money_to_string(bank_assets)
         local level = ""
-        for (local i = mining_start; i >= mining_max; i--)
-            { level+= i + " = " + integer_to_string(-i * mining_level) + "<br>" }
+        for (local i = mining_start; i >= mining_max; i-= height_step)
+            { level+= i + " = " + integer_to_string(mining_units_needed(i)) + "<br>" }
         rule.mining_levels = level
         rule.mining_max = mining_max
         rule.mining_name1 = give_factory_link(mining_pos1)
@@ -269,7 +291,7 @@ function get_rule_text(pl)
         places = ""
         foreach (p in chicken_list)
              {
-              places+= " <a href\"("+p.pos.x+","+p.pos.y+")\">"
+              places+= " <a href=\"("+p.pos.x+","+p.pos.y+")\">"
               places+= ttext("SFC store")+"</a> " + ttext("at")
               places+= " <a href=\"("+p.city.x+","+p.city.y+")\">"
               places+= city_x(p.city.x,p.city.y).get_name()+"</a><br>"
@@ -318,7 +340,7 @@ function get_result_text(pl)
                         break
         }
         result.cityname = city_x(city_pos.x,city_pos.y).get_name()
-        result.ratio_scenario = is_scenario_completed(pl)
+        result.ratio_scenario = (pl == 0) ? get_percentage(pl) : 0   // is_scenario_completed() would count the loops of the month
         result.ratio_pax = get_pax_ratio(city)
         result.ratio_mail = get_mail_ratio(city)
         result.airports = get_served_airports()
@@ -331,16 +353,16 @@ function get_result_text(pl)
         result.charity_to_pay = money_to_string(persistent.bonus.charity)
         result.charity_rate = charity_rate
         result.refinery_gasoline = persistent.bonus.refinery
-        result.harlem_food_beer =  persistent.bonus.harlem[0] + " & " + persistent.bonus.harlem[1]
+        result.harlem_food_beer =  persistent.bonus.harlem[1] + " & " + persistent.bonus.harlem[0]   // harlem = [beer, food]
         result.overdraft_rate = overdraft_rate
         result.overdraft_to_pay = money_to_string(persistent.bonus.overdraft)
         result.bank_credit = money_to_string(persistent.bonus.bank)
         if (persistent.bonus.bank == -1) { result.bank_credit = ttext("has been repaid") }
 
         result.mining_units =  persistent.bonus.mining
-        result.waste = (persistent.bonus.waste == waste_list.len()) ? money_to_string(result.bonus_tourism) : money_to_string(0)
+        result.waste = (persistent.bonus.waste == waste_list.len()) ? money_to_string(persistent.bonus.tourism) : money_to_string(0)
         result.chicken_growth = persistent.bonus.chicken
-        result.electro_growth = (persistent.bonus.electro > electro_level) ? "1" : "0"
+        result.electro_growth = (persistent.bonus.electro >= electro_level) ? "1" : "0"
         result.wholesale_growth = persistent.bonus.wholesale
 
         result.bonus_aktiv = ""
@@ -399,8 +421,9 @@ function get_served_airports()
 {
         local served = 0
         foreach(airp in airports) {
-                local halt = square_x( airp.x, airp.y ).halt
-                local flying_pax = halt.happy.reduce( sum )
+                local halt = square_x( airp.x, airp.y ).get_halt()
+                if (halt == null) continue           // airport removed
+                local flying_pax = halt.get_happy().reduce( sum )
                 if (flying_pax > 0) { served ++ }
         }
         return served
@@ -443,7 +466,7 @@ function bonus_tourism(pl)
         persistent.bonus.tourism = 0
         if ( tourism_done != tourism_list.len() ) return
         persistent.bonus.tourism = tourism_happy * tourism_cash
-        player_x(pl).book_cash( persistent.bonus.tourism * 100 )
+        book_money(pl, persistent.bonus.tourism)
 }
 
 
@@ -451,16 +474,19 @@ function bonus_jfk(pl)
 {
         // JFK airport managment likes to be bigger then the airports
         // LAG and NEW together by departed (counts pax, mail and goods)
-        local jfk = square_x( airports.jfk.x, airports.jfk.y ).halt
-        local lag = square_x( airports.lag.x, airports.lag.y ).halt
-        local new = square_x( airports.new.x, airports.new.y ).halt
-        local jfk_pax = jfk.get_departed()[1]
-        local other_pax = lag.get_departed()[1] + new.get_departed()[1]
         persistent.bonus.jfk = 0
+        local jfk = square_x( airports.jfk.x, airports.jfk.y ).get_halt()
+        local lag = square_x( airports.lag.x, airports.lag.y ).get_halt()
+        local new = square_x( airports.new.x, airports.new.y ).get_halt()
+        if (jfk == null) return              // airport removed
+        local jfk_pax = jfk.get_departed()[1]
+        local other_pax = 0
+        if (lag != null) { other_pax+= lag.get_departed()[1] }
+        if (new != null) { other_pax+= new.get_departed()[1] }
         if (jfk_pax > other_pax && jfk.get_unhappy()[1] <= jfk_max_unhappy)
            {
             persistent.bonus.jfk = (jfk_pax - other_pax) * jfk_cash
-            player_x(pl).book_cash( persistent.bonus.jfk * 100 )
+            book_money(pl, persistent.bonus.jfk)
            }
 }
 
@@ -471,29 +497,20 @@ function bonus_charity(pl)
         persistent.bonus.charity = 0
         if (player_x(pl).get_net_wealth()[1] < charity_min) return
         persistent.bonus.charity = player_x(pl).get_net_wealth()[1] * charity_rate / 1000
-        player_x(pl).book_cash( persistent.bonus.charity * -100)
+        book_money(pl, -persistent.bonus.charity)
 }
 
 
-function bonus_refinery(pl)
+function bonus_airways(pl)
 {
-        // take care that the plant can produce a minimum of X gasoline
+        // taxiways and runways are allowed if the refinery produces a minimum of X gasoline
+        // or if the post service in the city reaches X percent
         // write Gasoline not gasoline !!!
         local refinery = factory_x(refinery_pos.x,refinery_pos.y).output
         persistent.bonus.refinery = refinery.Gasoline.get_produced()[1]
-        if (persistent.bonus.refinery >= refinery_gasoline)
-             { rules.allow_way_tool(pl, tool_build_way, wt_air, "") }
-        else { rules.forbid_way_tool(pl, tool_build_way, wt_air, "") }
-}
-
-
-function bonus_mail(pl)
-{
-        // reach post service X to get Taxiway and Runway (or use refinery to get it)
-        local city = city_x(city_pos.x,city_pos.y)
-        persistent.bonus.mail = get_mail_ratio(city)
-        if (persistent.bonus.mail > mail_level)
-             { rules.allow_way_tool(pl, tool_build_way, wt_air, "") }
+        persistent.bonus.mail = get_mail_ratio(city_x(city_pos.x,city_pos.y))
+        if (persistent.bonus.refinery >= refinery_gasoline || persistent.bonus.mail >= mail_level)
+             { rules.clear_forbid_way_tool(pl, tool_build_way, wt_air, "") }
         else { rules.forbid_way_tool(pl, tool_build_way, wt_air, "") }
 }
 
@@ -507,8 +524,8 @@ function bonus_harlem(pl)
         local food = factory_x(harlem_pos_food.x,harlem_pos_food.y).output.food.get_produced()[1]
         persistent.bonus.harlem = [ beer, food ]
         if (beer >= harlem_level && food >= harlem_level)
-             { rules.allow_way_tool_cube(pl, tool_build_way, wt_tram, "", {x=350,y=221,z=1},{x=447,y=300,z=-1} ) }
-        else { rules.forbid_way_tool_cube(pl, tool_build_way, wt_tram, "", {x=350,y=221,z=1},{x=447,y=300,z=-1} , text ) }
+             { rules.allow_way_tool_cube(pl, tool_build_way, wt_tram, "", harlem_cube[0], harlem_cube[1] ) }
+        else { rules.forbid_way_tool_cube(pl, tool_build_way, wt_tram, "", harlem_cube[0], harlem_cube[1], text ) }
 }
 
 
@@ -541,7 +558,7 @@ function bonus_bank(pl)
             if (player_x(pl).get_net_wealth()[0] < bank_assets)     // use this month
                {
                 persistent.bonus.bank = bank_credit
-                player_x(pl).book_cash( persistent.bonus.bank * 100)
+                book_money(pl, persistent.bonus.bank)
                 local text = ttext("You recieve the credit in the amount of {credit}.")
                 text.credit = money_to_string(persistent.bonus.bank)
                 gui.add_message( text.tostring() )
@@ -551,7 +568,7 @@ function bonus_bank(pl)
            {
             if (persistent.bonus.bank == bank_credit)
                {
-                player_x(pl).book_cash( persistent.bonus.bank * -100)
+                book_money(pl, -persistent.bonus.bank)
                 local text = ttext("You pay off the credit in the amount of {credit}.")
                 text.credit = money_to_string(persistent.bonus.bank)
                 gui.add_message( text.tostring() )
@@ -561,38 +578,61 @@ function bonus_bank(pl)
 }
 
 
+function mining_units_needed(level)
+{
+        // production of the mines within twelve month to get the decision for this level
+        return -level / height_step * mining_level
+}
+
+
+function mining_allowed_level(units)
+{
+        // deepest level for underground workings with this production of the mines
+        local level = -(units / mining_level) * height_step
+        if (level > mining_start) return waterline        // no decision yet
+        return max(level, mining_max)
+}
+
+
+function mining_cube(level)
+{
+        // all underground workings below this level
+        return [ {x=0,y=0,z=-128}, {x=1023,y=1023,z=level-1} ]
+}
+
+
 function bonus_mining(pl)
 {
         // take care that the two mines produce a minimum of X in last 12 month
         // for X you get decision for level -Y to do underground work
-        local cube = [ {x=0,y=0,z=-7} , {x=1023,y=1023,z=mining_start} ]
-        local text_1 = ttext("Underground workings below the waterline are not possible yet.")
-        local text_2 = ttext("Underground workings below level {mining_level} are not possible yet.")
         local factory_1 = factory_x(mining_pos1.x, mining_pos1.y).output.Kohle.get_produced().reduce(sum)
         local factory_2 = factory_x(mining_pos2.x, mining_pos2.y).output.Kohle.get_produced().reduce(sum)
-        local cube_level_old = -persistent.bonus.mining / mining_level
+        local level_old = mining_allowed_level(persistent.bonus.mining)
         persistent.bonus.mining = factory_1 + factory_2
-        local cube_level = -persistent.bonus.mining / mining_level
-        if (cube_level <= mining_start)
-             {
-              for (local i = mining_max; i <= mining_start; i++)
-                  {
-                   cube[1].z = i
-                   rules.allow_way_tool_cube(pl, tool_build_tunnel, wt_all, "", cube[0], cube[1] )
-                  }
-              if (cube_level < mining_max) { cube_level = mining_max }
-              cube[1].z = cube_level -1            // forbid levels below
-              text_2.mining_level = cube_level     // give user info about level
-              rules.forbid_way_tool_cube(pl, tool_build_tunnel, wt_all, "", cube[0], cube[1] , text_2 )
-              if (cube_level != cube_level_old)
-                 {
-                  local text = ttext("You have obtained permission for underground workings until level {level}.")
-                  text.level = cube_level
-                  gui.add_message( text.tostring() )
-                 }
-             }
-        else
-             { rules.forbid_way_tool_cube(pl, tool_build_tunnel, wt_all, "", cube[0], cube[1] , text_1 ) }
+        local level = mining_allowed_level(persistent.bonus.mining)
+
+        // exactly one rule forbids the tunnels below the allowed level: remove the rules of the other levels
+        for (local i = waterline; i >= mining_max; i-= height_step)
+            if (i != level)
+               {
+                local cube = mining_cube(i)
+                rules.clear_way_tool_cube(pl, tool_build_tunnel, wt_all, "", cube[0], cube[1], false)
+               }
+        local text = ttext("Underground workings below the waterline are not possible yet.")
+        if (level != waterline)
+           {
+            text = ttext("Underground workings below level {mining_level} are not possible yet.")
+            text.mining_level = level            // give user info about level
+           }
+        local forbidden = mining_cube(level)
+        rules.forbid_way_tool_cube(pl, tool_build_tunnel, wt_all, "", forbidden[0], forbidden[1], text )
+
+        if (level != level_old && level != waterline)
+           {
+            local msg = ttext("You have obtained permission for underground workings until level {level}.")
+            msg.level = level
+            gui.add_message( msg.tostring() )
+           }
 }
 
 
@@ -626,14 +666,15 @@ function bonus_chicken(pl)
 function bonus_cars(pl)
 {
         // start car production, give bonus, pay fine if production decrease
-        persistent.bonus.cars = [0,0]
+        local cars_before = persistent.bonus.cars[0]      // production of the month before
         local cars = factory_x(car_pos.x, car_pos.y).output.Autos.get_produced()[1]
-        if (cars >= car_level && cars >= persistent.bonus.cars[0])
-           { persistent.bonus.cars[1] = cars * car_cash }
-        if (cars < persistent.bonus.cars[0])
-           { persistent.bonus.cars[1]+= (persistent.bonus.cars[0] - cars) * -car_fine }
-        persistent.bonus.cars[0] = cars
-        player_x(pl).book_cash( persistent.bonus.cars[1] * 100)
+        local cash = 0
+        if (cars >= car_level && cars >= cars_before)
+           { cash = cars * car_cash }
+        if (cars < cars_before)
+           { cash = (cars_before - cars) * -car_fine }
+        persistent.bonus.cars = [cars, cash]
+        book_money(pl, cash)
         if (cars > 0)
              { settings.set_traffic_level(car_traffic) }
         else { settings.set_traffic_level(traffic_level) }
@@ -643,23 +684,26 @@ function bonus_cars(pl)
 function bonus_wholesale(pl)
 {
         // material wholesale goods storage; city growth increase
-        local growth = true
-        persistent.bonus.wholesale = 0
+        local goods = 0
+        persistent.bonus.wholesale = 0       // number of goods with enough storage
         foreach(key,value in factory_x(wholesale_pos.x, wholesale_pos.y).input)
-               if (value.get_storage()[1] > wholesale_level)
-                   { persistent.bonus.wholesale++ }
-        if (persistent.bonus.wholesale == 3)
-           {
-            growth = false
-            local text = ttext("No city growth this month in {cities}.")
-            local text2 = ""
-            foreach (city in electro_cities)
-                    text2+= city_x(city.x,city.y).get_name() + ", "
-            text.cities = text2.slice(0,-2)
-            gui.add_message( text.tostring() )
-           }
-        foreach (city in electro_cities)
-                city_x(city.x, city.y).set_citygrowth_enabled(wholesale_growth)
+               {
+                goods++
+                if (value.get_storage()[1] >= wholesale_level)
+                    { persistent.bonus.wholesale++ }
+               }
+        if (goods == 0 || persistent.bonus.wholesale < goods) return
+        local citylist = ""
+        foreach (pos in wholesale_cities)
+               {
+                local city = city_x(pos.x, pos.y)
+                city.change_size(wholesale_growth)
+                citylist+= city.get_name() + ", "
+               }
+        local text = ttext("Material wholesale additional city growth: {growth} citizen in {citylist}.")
+        text.growth = wholesale_growth
+        text.citylist = citylist.slice(0,-2)
+        gui.add_message( text.tostring() )
 }
 
 
@@ -686,7 +730,7 @@ function bonus_waste(pl)
              if (waste >= waste_level) { persistent.bonus.waste++ }
             }
         if ( persistent.bonus.waste == waste_list.len() )     // pay again tourism bonus
-            { player_x(pl).book_cash( persistent.bonus.tourism * 100 ) }
+            { book_money(pl, persistent.bonus.tourism) }
 }
 
 
@@ -703,7 +747,7 @@ function bonus_tax(pl)
         income+= -persistent.last_payed                    // add last month paying
         if (income < 0) return
         persistent.bonus.tax = income * tax_rate / 100
-        player_x(pl).book_cash( persistent.bonus.tax * -100)
+        book_money(pl, -persistent.bonus.tax)
 }
 
 
@@ -715,7 +759,7 @@ function bonus_overdraft(pl)
         persistent.bonus.overdraft = 0
         if (cash > 0) return
         persistent.bonus.overdraft = cash * overdraft_rate / -100
-        player_x(pl).book_cash( persistent.bonus.overdraft * -100)
+        book_money(pl, -persistent.bonus.overdraft)
 }
 
 
@@ -726,7 +770,7 @@ function do_bonus(pl,percentage)
              if (player_x(pl).get_net_wealth()[0] < 0)    // never be bankrupt
                 {
                  persistent.bankrupt = true
-                 return 0                                 // give percentage zero
+                 return -1                                // negative percentage: scenario lost
                 }
              bonus_tourism(pl)
              bonus_jfk(pl)
@@ -749,8 +793,7 @@ function do_bonus(pl,percentage)
             }
         if (persistent.counter == 3)           // take care off bonus tools
                {
-                bonus_refinery(pl)
-                bonus_mail(pl)
+                bonus_airways(pl)
                 bonus_harlem(pl)
                 bonus_mining(pl)
                }
@@ -769,17 +812,24 @@ function do_bonus(pl,percentage)
 }
 
 
-function is_scenario_completed(pl)
+function get_percentage(pl)
 {
-        if (pl != 0) return 0                        // other player get only 0%
-        local percentage = 0
-        local city = city_x(city_pos.x,city_pos.y)   // don't move! Why? I don't know!
-
-        percentage = min( get_pax_ratio(city), 95 )  // transported passengers up to 95% to have 5% space left
+        // completion of the scenario, without side effects
+        local city = city_x(city_pos.x,city_pos.y)
+        local percentage = min( get_pax_ratio(city), 95 )  // transported passengers up to 95% to have 5% space left
         percentage = 95 * percentage / target_pax    // change for lower targets
         if (hq_level(pl) >= 1)  percentage ++        // headquarter gives up to 2%
         if (hq_level(pl) == 2)  percentage ++
         percentage+= min(get_served_airports(),6)/2  // this gives up to 3%
+        return percentage
+}
+
+
+function is_scenario_completed(pl)
+{
+        if (pl != 0) return 0                        // other player get only 0%
+        if (persistent.bankrupt) return -1           // scenario lost
+        local percentage = get_percentage(pl)
         if (percentage == 100) { gui.add_message("You won the scenario!") }
 
         persistent.counter++
@@ -788,8 +838,8 @@ function is_scenario_completed(pl)
              persistent.last_month = world.get_time().month
              persistent.counter = 0                  // new month, set counter = 0
              // give other players cash for maintenance
-             player_x(1).book_cash( (player_x(1).get_maintenance()[0] + 1) * -100 )
-             player_x(2).book_cash( (player_x(2).get_maintenance()[0] + 1) * -100 )
+             book_money(1, -(player_x(1).get_maintenance()[0] + 1) )
+             book_money(2, -(player_x(2).get_maintenance()[0] + 1) )
              if (persistent.percentage != percentage && percentage % 5 == 0 && percentage < 100)
                 {
                  local text = ttext("The scenario is up to {ratio_scenario}% complete.")
@@ -837,12 +887,12 @@ function resume_game()
         settings.set_industry_increase_every(0)    // no industries will be created
         settings.set_traffic_level(traffic_level)  // set traffic level again, to be sure
         rules.forbid_tool(pl, tool_add_city )      // no extra city
+        forbid_tools(pl, forbid_tools_list)        // rules are stored in the savegame, setting them again does no harm
 
         if (play_with_bonus)           // bonus stuff for tools/ways
            {
             bonus_mining(pl)
-            bonus_refinery(pl)
-            bonus_mail(pl)
+            bonus_airways(pl)
             bonus_harlem(pl)
            }
 }
@@ -894,6 +944,23 @@ function update()         // update for older versions
 
  // version 3 : do same as in version 2
  if (persistent.version == 3) { create_bonus_table() }
+
+ // version 2 - 4 : rules used the heights of the map before the height conversion,
+ //                 remove them; resume_game() sets the rules with the new heights
+ if (persistent.version <= 4)
+    {
+     local pl = 0
+     foreach (cube in [ [ {x = 409, y = 399, z = 3}, {x = 391, y = 351, z = 0} ],
+                        [ {x = 409, y = 349, z = 3}, {x = 391, y = 301, z = 0} ] ])
+             foreach (tool in forbid_tools_list.central_park.tools)
+                     rules.clear_way_tool_cube(pl, tool, wt_all, "", cube[0], cube[1], false)
+     local harlem = [ {x = 350, y = 221, z = 1}, {x = 447, y = 300, z = -1} ]
+     rules.clear_way_tool_cube(pl, tool_build_way, wt_tram, "", harlem[0], harlem[1], false)
+     rules.clear_way_tool_cube(pl, tool_build_way, wt_tram, "", harlem[0], harlem[1], true)
+     for (local z = -3; z >= -6; z--)
+         rules.clear_way_tool_cube(pl, tool_build_tunnel, wt_all, "", {x = 0, y = 0, z = -7}, {x = 1023, y = 1023, z = z}, false)
+     rules.clear_way_tool_cube(pl, tool_build_tunnel, wt_all, "", {x = 0, y = 0, z = -7}, {x = 1023, y = 1023, z = -5}, true)
+    }
 
  // version X
 

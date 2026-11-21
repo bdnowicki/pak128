@@ -15,7 +15,7 @@ underground and at the central bridge are constructions allowed<br>
 <br>
 <em>extra stuff</em><br>
 <br>
-<em>·</em> in the beginnig no underground workings below the waterline (level lower -2)<br>
+<em>·</em> in the beginnig no underground workings below the waterline (level lower {waterline})<br>
 <em>·</em> taxiway and runways can be enabled later (free places for depot at <a href="(163,283)">Teterboro Airport</a>)<br>
 <em>·</em> no tram in the area of <a href="(376,255)">Harlem</a> and <a href="(428,272)">East Harlem</a> (to much crime in the moment)<br>
 <br>
