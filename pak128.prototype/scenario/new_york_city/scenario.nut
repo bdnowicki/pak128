@@ -85,7 +85,7 @@ electro_cities <- {                // list of cities
            lowereast = {x = 451, y = 515}
            }
 
-const refinery_gasoline = 7000     // minimum gasoline production
+const refinery_gasoline = 5050     // minimum gasoline production (was 7000; the engine ships at most 5120 a month)
 refinery_pos <- {x = 399, y = 827} // position of factory
 
 const harlem_level = 11000         // minimum beer & food production
