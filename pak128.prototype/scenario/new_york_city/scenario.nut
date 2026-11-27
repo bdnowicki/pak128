@@ -8,6 +8,10 @@
  *  height_conversion_factor = 2, so all heights of the map are doubled
  *  when it is loaded (sea level is -4). All heights (z) in this file
  *  are the heights of the loaded map.
+ *
+ *  Garbage dumps: the dumps of Liberty Island and Ellis Island were moved
+ *  to Fresh Kills (Staten Island). Maps and savegames that still have them
+ *  at the old places keep working, see find_waste_dumps().
  */
 
 const version = 5                  // version of script
@@ -73,8 +77,12 @@ waste_list <- {                    // position of garbage dump
            midtown_east    = {x = 438, y = 435}
            lower_east_side = {x = 458, y = 487}
            downtown        = {x = 410, y = 552}
-           ellis_island    = {x = 373, y = 629}
-           liberty_island  = {x = 377, y = 657}
+           fresh_kills_a   = {x = 186, y = 985}   // Fresh Kills, Staten Island (was on Liberty Island)
+           fresh_kills_b   = {x = 188, y = 985}   // Fresh Kills, Staten Island (was on Ellis Island)
+           }
+waste_moved <- {                   // old places of the dumps moved to Fresh Kills (older maps and savegames)
+           fresh_kills_a   = {x = 377, y = 657}   // Liberty Island
+           fresh_kills_b   = {x = 373, y = 629}   // Ellis Island
            }
 
 const electro_level = 2200         // minimum of electronics to sell
@@ -864,9 +872,29 @@ function create_bonus_table()
 }
 
 
+function is_waste_dump(pos)
+{
+        try { return factory_x(pos.x, pos.y).get_raw_name() == "waste_disposal" }
+        catch (e) { return false }                 // no factory there
+}
+
+
+function find_waste_dumps()
+{
+        // a dump that is not at Fresh Kills yet (map or savegame from before the move)
+        // is used at its old place
+        foreach (key, old in waste_moved)
+             {
+              if (!is_waste_dump(waste_list[key]) && is_waste_dump(old))
+                 { waste_list[key] = old }
+             }
+}
+
+
 function resume_game()
 {
         local pl = 0                               // player default 0
+        find_waste_dumps()                         // before anything reads waste_list
         if ( !("version" in persistent) ) { persistent.version <- 0 }
         if ( !("bankrupt"in persistent) ) { persistent.bankrupt <- 0 }
         if ( !("citizen" in persistent) ) { persistent.citizen <- world.get_citizens()[0] }
